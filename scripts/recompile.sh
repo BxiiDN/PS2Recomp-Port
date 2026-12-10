@@ -42,6 +42,7 @@ if [ -z "$TOML" ]; then
   echo "== ps2_analyzer $ELF_NAME"
   "$ANALYZER" "$ELF_NAME" analyzed.toml > analyze.log 2>&1 || { tail -40 analyze.log; exit 1; }
   TOML=$WORK/analyzed.toml
+  "$PY" "$ROOT/scripts/bind_sdk_aliases.py" "$ELF_NAME" "$TOML" --call-list "$REPO/ps2xRuntime/include/ps2_call_list.h"
 else
   # work on a copy whose input/output point into this workdir; a relative
   # ghidra_output is resolved against the original TOML's folder

@@ -156,13 +156,14 @@ jobs:
       - name: Configure (Ninja + clang-cl, MSVC STL/linker)
         shell: bash
         run: |
+          export MSYS_NO_PATHCONV=1   # keep Git Bash from rewriting /flags into paths
           CL="$VCINSTALLDIR/Tools/Llvm/x64/bin/clang-cl.exe"
           EXTRA=""
           if [ ! -f "$CL" ]; then CL=clang-cl; EXTRA="-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"; fi
           echo "clang-cl: $CL"; "$CL" --version | head -1
           # RelWithDebInfo: upstream's Release flag set (ReleaseMode.cmake) is cl.exe-only (/Qspectre-, /GL)
           cmake -S third_party/PS2Recomp -B build/host -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=/O2 /Ob2 /DNDEBUG" "-DCMAKE_C_FLAGS_RELWITHDEBINFO=/O2 /Ob2 /DNDEBUG" \
+            "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -Ob2 -DNDEBUG" "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -Ob2 -DNDEBUG" \
             -DPS2X_BUILD_STUDIO=OFF -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL" \
             "-DCMAKE_C_FLAGS_INIT=-msse4.1 $EXTRA" "-DCMAKE_CXX_FLAGS_INIT=-msse4.1 $EXTRA"
       - name: Build tools + upstream tests
@@ -203,7 +204,7 @@ jobs:
           libs=(); for d in build/host/ps2xRuntime/*.dll; do [ -f "$d" ] && libs+=(--lib "$d"); done
           python tools/console-skill/console-anywhere/targets.py package \
             --runner build/host/ps2xRuntime/ps2EntryRunner.exe "${libs[@]}" --target windows \
-            --elf-name "$FIXTURE_SERIAL" --game "PS2X Fixture" --out build/dist/fixture-windows
+            --elf-name "$FIXTURE_SERIAL" --game "PS2X Fixture" --serial SLUS-99999 --out build/dist/fixture-windows
           python tools/console-skill/console-anywhere/targets.py guard build/dist/fixture-windows
           mkdir -p build/dist/tools && cp build/host/ps2xRecomp/ps2_recomp.exe build/host/ps2xAnalyzer/ps2_analyzer.exe build/dist/tools/
       - uses: actions/upload-artifact@v4
@@ -251,7 +252,7 @@ jobs:
         run: |
           python3 tools/console-skill/console-anywhere/targets.py package \
             --runner third_party/PS2Recomp/android/app/build/outputs/apk/release/app-release.apk \
-            --target android --elf-name "$FIXTURE_SERIAL" --game "PS2X Fixture" --out build/dist/fixture-android
+            --target android --elf-name "$FIXTURE_SERIAL" --game "PS2X Fixture" --serial SLUS-99999 --out build/dist/fixture-android
           python3 tools/console-skill/console-anywhere/targets.py guard build/dist/fixture-android
       - uses: actions/upload-artifact@v4
         with:
