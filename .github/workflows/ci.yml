@@ -46,10 +46,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build with ps2dev
         run: make -C fixtures/ps2sdk-hello
+      - name: Symbol map (for triage)
+        run: |
+          cd fixtures/ps2sdk-hello
+          mips64r5900el-ps2-elf-nm -n HELLO.ELF > HELLO.map
+          awk '$1 <= "00117bd0"' HELLO.map | tail -3
+          mips64r5900el-ps2-elf-objdump -d --start-address=0x117b80 --stop-address=0x117c40 HELLO.ELF | tail -50
       - uses: actions/upload-artifact@v4
         with:
           name: fixture-ps2sdk
-          path: fixtures/ps2sdk-hello/HELLO.ELF
+          path: |
+            fixtures/ps2sdk-hello/HELLO.ELF
+            fixtures/ps2sdk-hello/HELLO.map
 
   linux:
     name: linux x64 (tools + runtime test)
@@ -152,7 +160,9 @@ jobs:
           EXTRA=""
           if [ ! -f "$CL" ]; then CL=clang-cl; EXTRA="-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"; fi
           echo "clang-cl: $CL"; "$CL" --version | head -1
-          cmake -S third_party/PS2Recomp -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          # RelWithDebInfo: upstream's Release flag set (ReleaseMode.cmake) is cl.exe-only (/Qspectre-, /GL)
+          cmake -S third_party/PS2Recomp -B build/host -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=/O2 /Ob2 /DNDEBUG" "-DCMAKE_C_FLAGS_RELWITHDEBINFO=/O2 /Ob2 /DNDEBUG" \
             -DPS2X_BUILD_STUDIO=OFF -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL" \
             "-DCMAKE_C_FLAGS_INIT=-msse4.1 $EXTRA" "-DCMAKE_CXX_FLAGS_INIT=-msse4.1 $EXTRA"
       - name: Build tools + upstream tests
@@ -226,9 +236,12 @@ jobs:
           mkdir -p build/apk-disc && cp -r "$RUNNER_TEMP/ws/console/disc/." build/apk-disc/
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
-      - uses: android-actions/setup-android@v3
-      - name: SDK packages
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+      - name: SDK packages (preinstalled SDK on the runner)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > third_party/PS2Recomp/android/local.properties
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: assembleRelease
