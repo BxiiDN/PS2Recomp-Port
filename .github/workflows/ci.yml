@@ -1,0 +1,299 @@
+name: ci
+
+# Phase 0 pipeline for PS2Recomp-Port. Every job works on open-source fixtures
+# only (fixtures/). No disc image, ELF or recompiled code of any commercial game
+# is ever checked out, built or uploaded here.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FIXTURE_SERIAL: SLUS_999.99
+  ANDROID_ELF_DIR: /storage/emulated/0/Android/data/com.ps2x.runner/files
+
+jobs:
+  fixtures:
+    name: fixtures (freestanding + test discs)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-mipsel-linux-gnu genisoimage
+      - name: Build freestanding R5900 fixture
+        run: fixtures/freestanding/build.sh
+      - name: Synthetic BIN/CUE/ISO test discs
+        run: python3 scripts/make_test_disc.py fixtures/freestanding/fixture.elf build/testdisc --serial "$FIXTURE_SERIAL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixtures
+          path: |
+            fixtures/freestanding/fixture.elf
+            build/testdisc/
+
+  fixture-ps2sdk:
+    name: fixture (ps2sdk homebrew)
+    runs-on: ubuntu-24.04
+    container: ps2dev/ps2dev:latest
+    steps:
+      - name: Tools
+        run: apk add --no-cache make git
+      - uses: actions/checkout@v4
+      - name: Build with ps2dev
+        run: make -C fixtures/ps2sdk-hello
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixture-ps2sdk
+          path: fixtures/ps2sdk-hello/HELLO.ELF
+
+  linux:
+    name: linux x64 (tools + runtime test)
+    needs: [fixtures, fixture-ps2sdk]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with: { name: fixtures, path: build/fx }
+      - uses: actions/download-artifact@v4
+        with: { name: fixture-ps2sdk, path: build/fx-sdk }
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+            libswresample-dev libswscale-dev xvfb libgl1-mesa-dri
+      - name: Configure
+        run: |
+          cmake -S third_party/PS2Recomp -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS=-msse4.1 -DCMAKE_CXX_FLAGS=-msse4.1 \
+            -DPS2X_BUILD_STUDIO=OFF -DPS2X_BUILD_TEST=OFF
+      - name: Build ps2_recomp + ps2_analyzer
+        run: cmake --build build/host --target ps2_recomp ps2_analyzer
+      - name: Prepare workspace from test BIN/CUE
+        run: |
+          python3 scripts/prepare_game.py build/fx/build/testdisc/TESTDISC.cue \
+            --workspace "$RUNNER_TEMP/ws-cue" --title "PS2X Test Disc"
+          python3 scripts/prepare_game.py build/fx/build/testdisc/TESTDISC.iso \
+            --workspace "$RUNNER_TEMP/ws-iso" --title "PS2X Test Disc"
+          cmp "$RUNNER_TEMP/ws-cue/console/disc/$FIXTURE_SERIAL" "$RUNNER_TEMP/ws-iso/console/disc/$FIXTURE_SERIAL"
+      - name: Recompile fixture (MIPS R5900 -> C++)
+        run: scripts/recompile.sh "$RUNNER_TEMP/ws-cue/console/disc/$FIXTURE_SERIAL" "$RUNNER_TEMP/ws-cue/console/work"
+      - name: Runtime patches
+        run: python3 scripts/apply_runtime_patches.py
+      - name: Build ps2EntryRunner
+        run: cmake --build build/host --target ps2EntryRunner
+      - name: Run (console-tester)
+        run: |
+          xvfb-run -a python3 tools/console-skill/console-tester/run.py boot \
+            --runner build/host/ps2xRuntime/ps2EntryRunner \
+            --elf "$RUNNER_TEMP/ws-cue/console/disc/$FIXTURE_SERIAL" \
+            --seconds 60 --expect 'PS2X_FIXTURE_OK' --until-expect --out build/runs/freestanding
+      - name: ps2sdk fixture (recompile + build + run)
+        id: sdk
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk/disc" && cp build/fx-sdk/HELLO.ELF "$RUNNER_TEMP/sdk/disc/HELLO.ELF"
+          scripts/recompile.sh "$RUNNER_TEMP/sdk/disc/HELLO.ELF" "$RUNNER_TEMP/sdk/work"
+          cmake --build build/host --target ps2EntryRunner
+          xvfb-run -a python3 tools/console-skill/console-tester/run.py boot \
+            --runner build/host/ps2xRuntime/ps2EntryRunner --elf "$RUNNER_TEMP/sdk/disc/HELLO.ELF" \
+            --seconds 60 --expect 'PS2X_SDK_FIXTURE_OK' --until-expect --out build/runs/ps2sdk
+      - name: Triage ps2sdk run
+        if: always() && steps.sdk.outcome != 'skipped'
+        run: |
+          python3 tools/console-skill/console-tester/triage.py --help >/dev/null 2>&1 || true
+          echo "### ps2sdk fixture: ${{ steps.sdk.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          for f in build/runs/ps2sdk/*.log; do [ -f "$f" ] && { echo '```' ; tail -c 3000 "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; done || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-tools-and-logs
+          path: |
+            build/host/ps2xRecomp/ps2_recomp
+            build/host/ps2xAnalyzer/ps2_analyzer
+            build/runs/
+
+  windows:
+    name: windows x64 (MSVC)
+    needs: fixtures
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with: { name: fixtures, path: build/fx }
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        with: { arch: x64 }
+      - name: Lint setup-windows.ps1
+        shell: pwsh
+        run: |
+          $errs = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\setup-windows.ps1", [ref]$null, [ref]$errs)
+          if ($errs.Count) { $errs; exit 1 }
+      - name: Configure (Ninja + MSVC)
+        shell: cmd
+        run: cmake -S third_party\PS2Recomp -B build\host -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2X_BUILD_STUDIO=OFF
+      - name: Build tools + upstream tests
+        shell: cmd
+        run: cmake --build build\host --target ps2_recomp ps2_analyzer ps2x_tests
+      - name: Upstream unit tests
+        shell: cmd
+        run: build\host\ps2xTest\ps2x_tests.exe
+      - name: Prepare workspace + recompile fixture
+        shell: bash
+        run: |
+          python scripts/prepare_game.py build/fx/build/testdisc/TESTDISC.cue --workspace "$RUNNER_TEMP/ws" --title "PS2X Test Disc"
+          scripts/recompile.sh "$RUNNER_TEMP/ws/console/disc/$FIXTURE_SERIAL" "$RUNNER_TEMP/ws/console/work"
+          python scripts/apply_runtime_patches.py
+      - name: Build ps2EntryRunner
+        shell: cmd
+        run: cmake --build build\host --target ps2EntryRunner
+      - name: Mesa llvmpipe (software OpenGL for the headless runner)
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download --repo pal1000/mesa-dist-win --pattern '*release-msvc.7z' --dir "$RUNNER_TEMP/mesa"
+          7z x -y -o"$RUNNER_TEMP/mesa/x" "$RUNNER_TEMP"/mesa/*.7z > /dev/null
+          mkdir -p build/gl && cp "$RUNNER_TEMP"/mesa/x/x64/*.dll build/gl/
+      - name: Run (console-tester, llvmpipe)
+        shell: bash
+        run: |
+          cp build/gl/*.dll build/host/ps2xRuntime/
+          GALLIUM_DRIVER=llvmpipe python tools/console-skill/console-tester/run.py boot \
+            --runner build/host/ps2xRuntime/ps2EntryRunner.exe \
+            --elf "$RUNNER_TEMP/ws/console/disc/$FIXTURE_SERIAL" \
+            --seconds 90 --expect 'PS2X_FIXTURE_OK' --until-expect --out build/runs/windows
+      - name: Package (console-anywhere)
+        if: always()
+        shell: bash
+        run: |
+          for f in build/gl/*.dll; do rm -f "build/host/ps2xRuntime/$(basename "$f")"; done
+          libs=(); for d in build/host/ps2xRuntime/*.dll; do [ -f "$d" ] && libs+=(--lib "$d"); done
+          python tools/console-skill/console-anywhere/targets.py package \
+            --runner build/host/ps2xRuntime/ps2EntryRunner.exe "${libs[@]}" --target windows \
+            --elf-name "$FIXTURE_SERIAL" --game "PS2X Fixture" --out build/dist/fixture-windows
+          python tools/console-skill/console-anywhere/targets.py guard build/dist/fixture-windows
+          mkdir -p build/dist/tools && cp build/host/ps2xRecomp/ps2_recomp.exe build/host/ps2xAnalyzer/ps2_analyzer.exe build/dist/tools/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-x64
+          path: |
+            build/dist/
+            build/runs/
+
+  android:
+    name: android arm64-v8a + x86_64 (APK)
+    needs: [fixtures, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with: { name: fixtures, path: build/fx }
+      - uses: actions/download-artifact@v4
+        with: { name: linux-tools-and-logs, path: build/linux }
+      - name: Recompile fixture with the Linux tools
+        run: |
+          chmod +x build/linux/build/host/ps2xRecomp/ps2_recomp build/linux/build/host/ps2xAnalyzer/ps2_analyzer
+          python3 scripts/prepare_game.py build/fx/build/testdisc/TESTDISC.iso --workspace "$RUNNER_TEMP/ws" --title "PS2X Test Disc"
+          scripts/recompile.sh "$RUNNER_TEMP/ws/console/disc/$FIXTURE_SERIAL" "$RUNNER_TEMP/ws/console/work" \
+            --recomp-bin build/linux/build/host
+          python3 scripts/apply_runtime_patches.py
+          mkdir -p build/apk-disc && cp -r "$RUNNER_TEMP/ws/console/disc/." build/apk-disc/
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: android-actions/setup-android@v3
+      - name: SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: assembleRelease
+        working-directory: third_party/PS2Recomp/android
+        run: gradle assembleRelease --no-daemon -Pps2xBootElf="$ANDROID_ELF_DIR/$FIXTURE_SERIAL"
+      - name: Package (console-anywhere)
+        run: |
+          python3 tools/console-skill/console-anywhere/targets.py package \
+            --runner third_party/PS2Recomp/android/app/build/outputs/apk/release/app-release.apk \
+            --target android --elf-name "$FIXTURE_SERIAL" --game "PS2X Fixture" --out build/dist/fixture-android
+          python3 tools/console-skill/console-anywhere/targets.py guard build/dist/fixture-android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: |
+            build/dist/
+            build/apk-disc/
+
+  android-emulator-test:
+    name: android emulator run (x86_64)
+    needs: android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: android-apk, path: build/apk }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android_emulator_test.sh build/apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-emulator-log
+          path: build/android-logcat.txt
+
+  ghidra:
+    name: ghidra + EmotionEngine Reloaded (function map)
+    needs: [fixtures, linux]
+    runs-on: ubuntu-24.04
+    env:
+      GHIDRA_VERSION: "12.2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with: { name: fixtures, path: build/fx }
+      - uses: actions/download-artifact@v4
+        with: { name: linux-tools-and-logs, path: build/linux }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: antoniovazquezblanco/setup-ghidra@696333e150699053666b95c5b9a3c159862fde2d
+        with:
+          auth_token: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ env.GHIDRA_VERSION }}
+      - name: Install EmotionEngine Reloaded
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download --repo chaoticgd/ghidra-emotionengine-reloaded \
+            --pattern "ghidra_${GHIDRA_VERSION}_*" --dir "$RUNNER_TEMP/eer"
+          unzip -q "$RUNNER_TEMP"/eer/*.zip -d "$GHIDRA_INSTALL_DIR/Ghidra/Extensions/"
+          ls "$GHIDRA_INSTALL_DIR/Ghidra/Extensions/"
+      - name: Headless import (r5900) + ExportPS2Functions.java
+        run: bash scripts/ghidra_export.sh build/fx/fixtures/freestanding/fixture.elf build/ghidra
+      - name: Recompile with the Ghidra TOML
+        run: |
+          chmod +x build/linux/build/host/ps2xRecomp/ps2_recomp build/linux/build/host/ps2xAnalyzer/ps2_analyzer
+          scripts/recompile.sh build/fx/fixtures/freestanding/fixture.elf "$RUNNER_TEMP/gw" \
+            --toml build/ghidra/fixture.toml --recomp-bin build/linux/build/host
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ghidra-export
+          path: build/ghidra/

@@ -1,0 +1,33 @@
+# Build output
+build/
+out/
+__pycache__/
+*.pyc
+
+# Game data never goes into this repository (bring your own disc, keep it local)
+*.iso
+*.bin
+*.cue
+*.img
+*.mdf
+*.mds
+*.nrg
+*.chd
+*.cso
+*.zso
+*.7z
+*.zip
+*.rar
+*.ELF
+*.elf
+*.IRX
+*.irx
+SYSTEM.CNF
+SL[EUPK][SMD]_*
+SC[EUPK][SMD]_*
+console/
+games/
+mc0/
+
+# Locally recompiled game code
+generated/
