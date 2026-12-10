@@ -108,9 +108,13 @@ jobs:
       - name: Triage ps2sdk run
         if: always() && steps.sdk.outcome != 'skipped'
         run: |
-          python3 tools/console-skill/console-tester/triage.py --help >/dev/null 2>&1 || true
           echo "### ps2sdk fixture: ${{ steps.sdk.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          for f in build/runs/ps2sdk/*.log; do [ -f "$f" ] && { echo '```' ; tail -c 3000 "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; done || true
+          for f in build/runs/ps2sdk/*.log; do
+            [ -f "$f" ] || continue
+            python3 tools/console-skill/console-tester/triage.py scan "$f" --markdown | tee -a "$GITHUB_STEP_SUMMARY" || true
+            echo "---- first 120 non-ALSA lines"; grep -v ALSA "$f" | head -120 | cut -c1-240
+            echo "---- last 80 non-ALSA lines"; grep -v ALSA "$f" | tail -80 | cut -c1-240
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -121,7 +125,7 @@ jobs:
             build/runs/
 
   windows:
-    name: windows x64 (MSVC)
+    name: windows x64 (clang-cl)
     needs: fixtures
     runs-on: windows-latest
     steps:
@@ -138,9 +142,11 @@ jobs:
           $errs = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\setup-windows.ps1", [ref]$null, [ref]$errs)
           if ($errs.Count) { $errs; exit 1 }
-      - name: Configure (Ninja + MSVC)
+      # clang-cl, not cl: upstream ccc1655 uses __attribute__((flatten)) in ps2_gs_memory.cpp,
+      # which cl.exe rejects (C2988). clang-cl is also the faster path console-reverse recommends.
+      - name: Configure (Ninja + clang-cl, MSVC STL/linker)
         shell: cmd
-        run: cmake -S third_party\PS2Recomp -B build\host -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2X_BUILD_STUDIO=OFF
+        run: cmake -S third_party\PS2Recomp -B build\host -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2X_BUILD_STUDIO=OFF -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_FLAGS_INIT=-msse4.1 -DCMAKE_CXX_FLAGS_INIT=-msse4.1
       - name: Build tools + upstream tests
         shell: cmd
         run: cmake --build build\host --target ps2_recomp ps2_analyzer ps2x_tests
@@ -204,10 +210,10 @@ jobs:
         with: { name: linux-tools-and-logs, path: build/linux }
       - name: Recompile fixture with the Linux tools
         run: |
-          chmod +x build/linux/build/host/ps2xRecomp/ps2_recomp build/linux/build/host/ps2xAnalyzer/ps2_analyzer
+          chmod +x build/linux/host/ps2xRecomp/ps2_recomp build/linux/host/ps2xAnalyzer/ps2_analyzer
           python3 scripts/prepare_game.py build/fx/build/testdisc/TESTDISC.iso --workspace "$RUNNER_TEMP/ws" --title "PS2X Test Disc"
           scripts/recompile.sh "$RUNNER_TEMP/ws/console/disc/$FIXTURE_SERIAL" "$RUNNER_TEMP/ws/console/work" \
-            --recomp-bin build/linux/build/host
+            --recomp-bin build/linux/host
           python3 scripts/apply_runtime_patches.py
           mkdir -p build/apk-disc && cp -r "$RUNNER_TEMP/ws/console/disc/." build/apk-disc/
       - uses: actions/setup-java@v4
@@ -289,9 +295,9 @@ jobs:
         run: bash scripts/ghidra_export.sh build/fx/fixtures/freestanding/fixture.elf build/ghidra
       - name: Recompile with the Ghidra TOML
         run: |
-          chmod +x build/linux/build/host/ps2xRecomp/ps2_recomp build/linux/build/host/ps2xAnalyzer/ps2_analyzer
+          chmod +x build/linux/host/ps2xRecomp/ps2_recomp build/linux/host/ps2xAnalyzer/ps2_analyzer
           scripts/recompile.sh build/fx/fixtures/freestanding/fixture.elf "$RUNNER_TEMP/gw" \
-            --toml build/ghidra/fixture.toml --recomp-bin build/linux/build/host
+            --toml build/ghidra/fixture.toml --recomp-bin build/linux/host
       - uses: actions/upload-artifact@v4
         if: always()
         with:
