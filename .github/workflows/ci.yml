@@ -143,10 +143,18 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\setup-windows.ps1", [ref]$null, [ref]$errs)
           if ($errs.Count) { $errs; exit 1 }
       # clang-cl, not cl: upstream ccc1655 uses __attribute__((flatten)) in ps2_gs_memory.cpp,
-      # which cl.exe rejects (C2988). clang-cl is also the faster path console-reverse recommends.
+      # which cl.exe rejects (C2988). The VS-bundled clang-cl matches the STL version
+      # (a standalone LLVM trips STL1000); fall back to the PATH one plus the mismatch switch.
       - name: Configure (Ninja + clang-cl, MSVC STL/linker)
-        shell: cmd
-        run: cmake -S third_party\PS2Recomp -B build\host -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS2X_BUILD_STUDIO=OFF -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_FLAGS_INIT=-msse4.1 -DCMAKE_CXX_FLAGS_INIT=-msse4.1
+        shell: bash
+        run: |
+          CL="$VCINSTALLDIR/Tools/Llvm/x64/bin/clang-cl.exe"
+          EXTRA=""
+          if [ ! -f "$CL" ]; then CL=clang-cl; EXTRA="-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"; fi
+          echo "clang-cl: $CL"; "$CL" --version | head -1
+          cmake -S third_party/PS2Recomp -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPS2X_BUILD_STUDIO=OFF -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL" \
+            "-DCMAKE_C_FLAGS_INIT=-msse4.1 $EXTRA" "-DCMAKE_CXX_FLAGS_INIT=-msse4.1 $EXTRA"
       - name: Build tools + upstream tests
         shell: cmd
         run: cmake --build build\host --target ps2_recomp ps2_analyzer ps2x_tests

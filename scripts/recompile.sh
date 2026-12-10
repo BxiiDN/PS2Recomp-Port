@@ -22,8 +22,8 @@ while [ $# -gt 0 ]; do
 done
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PY=$(command -v python3 || command -v python)
-REPO=${REPO:-$ROOT/third_party/PS2Recomp}
-BIN=${BIN:-$ROOT/build/host}
+REPO=$(realpath "${REPO:-$ROOT/third_party/PS2Recomp}")
+BIN=$(realpath "${BIN:-$ROOT/build/host}")
 
 find_tool() {
   for c in "$BIN/$1/$2" "$BIN/$1/Release/$2.exe" "$BIN/$1/$2.exe"; do
