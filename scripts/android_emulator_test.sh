@@ -34,7 +34,9 @@ for i in $(seq 1 60); do
     adb logcat -d -s ps2x:* raylib:* > "$LOG"
     echo "PASS after $((i * 2)) s"; grep -E 'PS2 printf|Entry point|ps2x_boot|ps2x_touch' "$LOG"
     adb exec-out screencap -p > build/android-screen.png
-    python3 scripts/check_overlay.py build/android-screen.png || exit 1
+    sleep 9
+    adb exec-out screencap -p > build/android-screen-idle.png
+    python3 scripts/check_overlay.py build/android-screen.png build/android-screen-idle.png || exit 1
     exit 0
   fi
 done

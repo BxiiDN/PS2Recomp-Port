@@ -52,29 +52,34 @@ def lum(img, fx, fy):
     return (r + g + b) / 3
 
 
-img = read_png(sys.argv[1])
-w, h = img[0], img[1]
-# coarse luminance map of the whole screenshot, for reading CI logs
-shades = " .:-=+*#%@"
-for gy in range(20):
-    row = ""
-    for gx in range(64):
-        r, g, b = img[3][int((gy + 0.5) * h / 20)][int((gx + 0.5) * w / 64) * img[2]:][:3]
-        row += shades[min(9, (r + g + b) // 3 * 10 // 256)]
-    print("|" + row + "|")
+def ascii_map(img):
+    w, h, bpp, rows = img
+    shades = " .:-=+*#%@"
+    for gy in range(20):
+        row = ""
+        for gx in range(64):
+            r, g, b = rows[int((gy + 0.5) * h / 20)][int((gx + 0.5) * w / 64) * bpp:][:3]
+            row += shades[min(9, (r + g + b) // 3 * 10 // 256)]
+        print("|" + row + "|")
+
+
+# Two screenshots: right after start (overlay fully visible) and after >6 s idle
+# (overlay faded to 25 %). Only overlay pixels change between them; the guest
+# frame is static. Stick knobs are the brightest overlay element.
+fresh, faded = read_png(sys.argv[1]), read_png(sys.argv[2])
+ascii_map(fresh)
+w, h = fresh[0], fresh[1]
 if w < h:
     print(f"screenshot is portrait ({w}x{h}); overlay layout is landscape")
     sys.exit(1)
-# Stick knobs are drawn at the stick centres in the outline colour (white, 45 %),
-# the strongest overlay element; the reference point has no control on it.
-REF = (0.40, 0.50)
-checks = {"left stick": ((0.135, 0.78), REF),
-          "right stick": ((0.700, 0.80), REF)}
-ok = 0
-for name, (c, bg) in checks.items():
-    lc, lb = lum(img, *c), lum(img, *bg)
-    seen = lc > lb + 20
-    ok += seen
-    print(f"{name:10s} centre={lc:6.1f} background={lb:6.1f} -> {'overlay' if seen else 'nothing'}")
-print(f"overlay controls detected: {ok}/{len(checks)} ({w}x{h})")
-sys.exit(0 if ok == len(checks) else 1)
+points = {"left stick": (0.135, 0.78), "right stick": (0.700, 0.80), "reference (no control)": (0.40, 0.45)}
+ok = True
+for name, (fx, fy) in points.items():
+    a, b = lum(fresh, fx, fy), lum(faded, fx, fy)
+    changed = abs(a - b) > 15
+    expect = not name.startswith("reference")
+    ok &= changed == expect
+    print(f"{name:24s} fresh={a:6.1f} faded={b:6.1f} -> {'changed' if changed else 'same'}"
+          f" ({'ok' if changed == expect else 'UNEXPECTED'})")
+print("overlay check:", "PASS" if ok else "FAIL", f"({w}x{h})")
+sys.exit(0 if ok else 1)
