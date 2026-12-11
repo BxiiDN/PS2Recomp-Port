@@ -167,7 +167,8 @@ namespace ps2x_boot
             }
             EndDrawing();
         }
-        CloseWindow();
+        // no CloseWindow(): on Windows the name collides with user32's CloseWindow at link
+        // time (lld-link "CloseWindow was replaced"); process exit releases the window.
         std::_Exit(2);
     }
 
