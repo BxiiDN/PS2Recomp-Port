@@ -27,7 +27,7 @@ int main(int argc, char *argv[])
     printf("PS2X_SDK_FIXTURE_BEGIN\n");
     snprintf(buf, sizeof(buf), "fib(24)=%u", fib(24));
     printf("%s thread=%d\n", buf, GetThreadId());
-    if (fib(24) == 46368u && strlen(buf) == 14)
+    if (fib(24) == 46368u && strcmp(buf, "fib(24)=46368") == 0)
         printf("PS2X_SDK_FIXTURE_OK\n");
     else
         printf("PS2X_SDK_FIXTURE_FAIL\n");
