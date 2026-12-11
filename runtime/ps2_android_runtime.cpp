@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <cstdio>
 
 namespace
 {
@@ -157,8 +158,29 @@ void ps2x_touch_draw()
     if (GetTouchPointCount() > 0)
         g_lastTouch = now;
 
+    // Hide only once a physical pad is actually used (some devices and the
+    // emulator report a gamepad that nobody holds); a touch brings it back.
+    static bool s_padInUse = false;
     if (IsGamepadAvailable(0))
-        return; // a physical pad is connected: keep the screen clean
+    {
+        const bool axis = std::fabs(GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X)) > 0.5f ||
+                          std::fabs(GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y)) > 0.5f;
+        if (GetGamepadButtonPressed() != GAMEPAD_BUTTON_UNKNOWN || axis)
+            s_padInUse = true;
+    }
+    if (GetTouchPointCount() > 0)
+        s_padInUse = false;
+
+    static int s_logged = 0;
+    if (s_logged < 2)
+    {
+        std::printf("ps2x_touch: overlay %s (%dx%d, gamepad=%d)\n", s_padInUse ? "hidden" : "drawn",
+                    static_cast<int>(g.w), static_cast<int>(g.h), IsGamepadAvailable(0) ? 1 : 0);
+        std::fflush(stdout);
+        ++s_logged;
+    }
+    if (s_padInUse)
+        return; // a physical pad is in use: keep the screen clean
 
     // full opacity while touching, fade to a faint hint after 4 s idle
     const double idle = now - g_lastTouch;
