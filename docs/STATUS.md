@@ -16,7 +16,9 @@ CI hijau penuh pada run `48679104961` (11 Des 2026), semua job:
 | Windows 11 x64 native (clang-cl + Ninja, STL MSVC) | PASS | `ps2EntryRunner.exe` menjalankan fixture di bawah Mesa llvmpipe; paket lolos `targets.py guard` |
 | Unit test upstream `ps2x_tests` (Windows) | 522 lulus, 1 gagal | "VU0 macro mappings cover all S1/S2 enums" gagal di clang-cl; masalah upstream |
 | Android APK (arm64-v8a + x86_64, NDK 28.2) | dibangun | job `android`, termasuk overlay sentuh |
-| APK di emulator Android 14 (x86_64) | PASS | logcat: `PS2X_FIXTURE_OK` 2 detik setelah start |
+| APK di emulator Android 14 (x86_64) | PASS | fixture ikut di dalam APK (tanpa adb push); logcat: `PS2X_FIXTURE_OK` 2 detik setelah start |
+| Overlay sentuh Android | PASS (emulator) | dua screenshot: stik menyala lalu memudar, titik tanpa kontrol tidak berubah |
+| Start tanpa argumen (klik dua kali) | PASS | Windows: `ps2EntryRunner.exe` menemukan `game\SYSTEM.CNF`; tanpa game muncul layar penjelasan, bukan langsung tertutup |
 | Ghidra 12.2 + EmotionEngine Reloaded, headless | PASS | `ExportPS2Functions.java` → TOML + CSV (21 entri), lalu `ps2_recomp` sukses dengan TOML itu |
 
 ## Catatan teknis
@@ -27,7 +29,7 @@ CI hijau penuh pada run `48679104961` (11 Des 2026), semua job:
 ## Belum diverifikasi / batasan
 
 - **ARM64 di perangkat nyata**: library arm64-v8a sudah dibangun, tapi pengujian jalan dilakukan di emulator x86_64. Uji di Xiaomi Pad 6 belum dilakukan.
-- **Overlay sentuh**: sudah terkompilasi dan aktif di APK, tapi tampilannya belum dicek secara visual atau diuji dengan sentuhan sungguhan.
+- **Overlay sentuh**: terlihat di emulator; belum diuji dengan jari di tablet asli.
 - **Akselerasi GPU untuk grafis game**: runtime PS2Recomp hanya punya backend GS berbasis CPU (`gs_cpu_backend`). Frame ditampilkan lewat OpenGL/GLES (raylib), tapi rasterisasi GS dilakukan di CPU. Backend GS berbasis GPU belum ada di upstream maupun di sini.
 - **Audio, memory card, IRX/IOP**: fixture tidak memakainya; diuji per game di Fase 5.
 - **Ultraman Nexus**: belum ada port. Butuh dump dari disc milikmu sendiri.
