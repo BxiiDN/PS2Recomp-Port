@@ -43,9 +43,17 @@ def read_png(path):
     return w, h, bpp, rows
 
 
+# raylib keeps the window's logical size (640x448, the PS2 frame) and letterboxes
+# it into the display, so overlay fractions are relative to that centred area.
+LOGICAL = (640, 448)
+
+
 def lum(img, fx, fy):
     w, h, bpp, rows = img
-    x, y = int(fx * w), int(fy * h)
+    cw = min(w, h * LOGICAL[0] / LOGICAL[1])
+    ch = min(h, w * LOGICAL[1] / LOGICAL[0])
+    x = int((w - cw) / 2 + fx * cw)
+    y = int((h - ch) / 2 + fy * ch)
     r, g, b = rows[y][x * bpp:x * bpp + 3]
     return (r + g + b) / 3
 
@@ -55,14 +63,15 @@ w, h = img[0], img[1]
 if w < h:
     print(f"screenshot is portrait ({w}x{h}); overlay layout is landscape")
     sys.exit(1)
-# (control centre, nearby background) pairs from the layout table
-checks = {"left stick": ((0.135, 0.78), (0.30, 0.60)),
-          "cross": ((0.885, 0.78), (0.70, 0.55)),
-          "start": ((0.560, 0.93), (0.50, 0.55))}
+# Stick knobs are drawn at the stick centres in the outline colour (white, 45 %),
+# the strongest overlay element; the reference point has no control on it.
+REF = (0.40, 0.50)
+checks = {"left stick": ((0.135, 0.78), REF),
+          "right stick": ((0.700, 0.80), REF)}
 ok = 0
 for name, (c, bg) in checks.items():
     lc, lb = lum(img, *c), lum(img, *bg)
-    seen = lc > lb + 12
+    seen = lc > lb + 20
     ok += seen
     print(f"{name:10s} centre={lc:6.1f} background={lb:6.1f} -> {'overlay' if seen else 'nothing'}")
 print(f"overlay controls detected: {ok}/{len(checks)} ({w}x{h})")
