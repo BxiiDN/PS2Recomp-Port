@@ -60,6 +60,14 @@ def lum(img, fx, fy):
 
 img = read_png(sys.argv[1])
 w, h = img[0], img[1]
+# coarse luminance map of the whole screenshot, for reading CI logs
+shades = " .:-=+*#%@"
+for gy in range(20):
+    row = ""
+    for gx in range(64):
+        r, g, b = img[3][int((gy + 0.5) * h / 20)][int((gx + 0.5) * w / 64) * img[2]:][:3]
+        row += shades[min(9, (r + g + b) // 3 * 10 // 256)]
+    print("|" + row + "|")
 if w < h:
     print(f"screenshot is portrait ({w}x{h}); overlay layout is landscape")
     sys.exit(1)
