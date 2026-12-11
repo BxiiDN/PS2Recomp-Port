@@ -31,5 +31,6 @@ int main(int argc, char *argv[])
         printf("PS2X_SDK_FIXTURE_OK\n");
     else
         printf("PS2X_SDK_FIXTURE_FAIL\n");
+    SleepThread(); /* idle like a game so the window stays open */
     return 0;
 }

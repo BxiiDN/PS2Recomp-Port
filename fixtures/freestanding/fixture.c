@@ -75,8 +75,12 @@ int __attribute__((noipa)) main(void)
     return 0;
 }
 
-/* Entry point. Returning ends the guest thread; the PS2Recomp host then exits. */
+/* Entry point. After the self-test the program idles like a game would
+ * (SleepThread, kernel syscall 0x32) so the window stays open. */
 void _start(void)
 {
     main();
+    printf("PS2X_FIXTURE_IDLE (SleepThread)\n");
+    for (;;)
+        __asm__ volatile("li $v1, 0x32\n\tsyscall" ::: "v1", "memory");
 }
