@@ -10,9 +10,14 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish a GitHub release with this tag (e.g. v0.1.0); empty = no release"
+        required: false
+        default: ""
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -354,8 +359,8 @@ jobs:
           path: build/ghidra/
 
   release:
-    name: GitHub release (tags v*)
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: [linux, windows, android, android-emulator-test, ghidra]
     runs-on: ubuntu-24.04
     permissions:
@@ -379,5 +384,6 @@ jobs:
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
-            --title "PS2Recomp-Port $GITHUB_REF_NAME" --notes-file docs/RELEASE-NOTES.md --prerelease
+          TAG="${{ inputs.release_tag }}"; TAG="${TAG:-$GITHUB_REF_NAME}"
+          gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PS2Recomp-Port $TAG" --notes-file docs/RELEASE-NOTES.md --prerelease
