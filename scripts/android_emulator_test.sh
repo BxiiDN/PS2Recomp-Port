@@ -11,16 +11,19 @@ LOG=build/android-logcat.txt
 mkdir -p build
 adb wait-for-device
 adb install -r "$APK" || exit 1
-adb shell mkdir -p "$DEST"
-adb push "$DISC/." "$DEST/" || exit 1
-adb shell ls -l "$DEST"
+
+# the fixture disc is bundled in the APK and copied on first start (no adb push needed)
+
 adb logcat -c
+adb shell rm -rf "$DEST" 2>/dev/null || true
 adb shell am start -W -n com.ps2x.runner/android.app.NativeActivity
 for i in $(seq 1 60); do
   sleep 2
   if adb logcat -d -s ps2x:* raylib:* | grep -q 'PS2X_FIXTURE_OK'; then
     adb logcat -d -s ps2x:* raylib:* > "$LOG"
     echo "PASS after $((i * 2)) s"; grep -E 'PS2 printf|Entry point' "$LOG"
+    adb exec-out screencap -p > build/android-screen.png
+    python3 scripts/check_overlay.py build/android-screen.png || exit 1
     exit 0
   fi
 done

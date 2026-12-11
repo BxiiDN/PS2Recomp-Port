@@ -148,6 +148,12 @@ void ps2x_touch_draw()
     g_active.store(buttons != 0 || held[0] || held[1], std::memory_order_release);
 
     const double now = GetTime();
+    static bool s_started = false;
+    if (!s_started)
+    {
+        g_lastTouch = now; // fully visible for the first seconds after start
+        s_started = true;
+    }
     if (GetTouchPointCount() > 0)
         g_lastTouch = now;
 

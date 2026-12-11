@@ -6,6 +6,8 @@ name: ci
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -165,6 +167,7 @@ jobs:
           cmake -S third_party/PS2Recomp -B build/host -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -Ob2 -DNDEBUG" "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -Ob2 -DNDEBUG" \
             -DPS2X_BUILD_STUDIO=OFF -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL" \
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
             "-DCMAKE_C_FLAGS_INIT=-msse4.1 $EXTRA" "-DCMAKE_CXX_FLAGS_INIT=-msse4.1 $EXTRA"
       - name: Build tools + upstream tests
         shell: cmd
@@ -210,12 +213,29 @@ jobs:
             --elf-name "$FIXTURE_SERIAL" --game "PS2X Fixture" --serial SLUS-99999 --out build/dist/fixture-windows
           python tools/console-skill/console-anywhere/targets.py guard build/dist/fixture-windows
           mkdir -p build/dist/tools && cp build/host/ps2xRecomp/ps2_recomp.exe build/host/ps2xAnalyzer/ps2_analyzer.exe build/dist/tools/
+      - name: Release folder (fixture in game/) + start without arguments
+        shell: bash
+        run: |
+          # our own open-source homebrew fixture, added AFTER the guard check of the player package
+          REL=build/release/PS2Recomp-Port-windows-x64
+          mkdir -p "$REL"
+          cp -r build/dist/fixture-windows/. "$REL/"
+          cp -r "$RUNNER_TEMP/ws/console/disc/." "$REL/game/"
+          cp -r build/dist/tools "$REL/tools"
+          cp docs/RELEASE-README.txt "$REL/README.txt"
+          ls -R "$REL" | head -40
+          # same as a double-click: no arguments, ELF found through game/SYSTEM.CNF
+          T=$RUNNER_TEMP/dc && rm -rf "$T" && cp -r "$REL" "$T" && cp build/gl/*.dll "$T/"
+          ( cd "$T" && GALLIUM_DRIVER=llvmpipe timeout 60 ./ps2EntryRunner.exe > run.log 2>&1 ) || true
+          grep -a "PS2 printf" "$T/run.log" || true
+          grep -aq "PS2X_FIXTURE_OK" "$T/run.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: windows-x64
           path: |
             build/dist/
+            build/release/
             build/runs/
 
   android:
@@ -248,6 +268,10 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > third_party/PS2Recomp/android/local.properties
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
+      - name: Bundle the fixture disc as APK assets (copied to the files folder on first start)
+        run: |
+          mkdir -p third_party/PS2Recomp/android/app/src/main/assets/disc
+          cp build/apk-disc/* third_party/PS2Recomp/android/app/src/main/assets/disc/
       - name: assembleRelease
         working-directory: third_party/PS2Recomp/android
         run: gradle assembleRelease --no-daemon -Pps2xBootElf="$ANDROID_ELF_DIR/$FIXTURE_SERIAL"
@@ -328,3 +352,32 @@ jobs:
         with:
           name: ghidra-export
           path: build/ghidra/
+
+  release:
+    name: GitHub release (tags v*)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, android, android-emulator-test, ghidra]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows-x64, path: build/win }
+      - uses: actions/download-artifact@v4
+        with: { name: android-apk, path: build/apk }
+      - uses: actions/download-artifact@v4
+        with: { name: linux-tools-and-logs, path: build/linux }
+      - name: Assets
+        run: |
+          mkdir -p out
+          (cd build/win/release && zip -qr ../../../out/PS2Recomp-Port-windows-x64.zip PS2Recomp-Port-windows-x64)
+          cp "$(find build/apk -name app-release.apk | head -1)" out/PS2Recomp-Port-android-fixture.apk
+          chmod +x build/linux/host/ps2xRecomp/ps2_recomp build/linux/host/ps2xAnalyzer/ps2_analyzer
+          tar -czf out/PS2Recomp-tools-linux-x64.tar.gz -C build/linux/host ps2xRecomp/ps2_recomp ps2xAnalyzer/ps2_analyzer
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
+            --title "PS2Recomp-Port $GITHUB_REF_NAME" --notes-file docs/RELEASE-NOTES.md --prerelease

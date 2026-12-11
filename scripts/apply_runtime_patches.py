@@ -42,6 +42,32 @@ EDITS = [
         "PS2X-PORT overlay",
     ),
     (
+        "ps2xRuntime/src/main.cpp",
+        "        std::filesystem::path pathObj = getExecutablePath(argc, argv);",
+        "        std::filesystem::path pathObj = ps2x_boot::resolve(argc, argv); // PS2X-PORT boot\n"
+        "#if 0\n",
+        "PS2X-PORT boot",
+    ),
+    (
+        "ps2xRuntime/src/main.cpp",
+        "        std::string filePathStr = pathObj.string();",
+        "#endif // PS2X-PORT boot-end\n",
+        "PS2X-PORT boot-end",
+    ),
+    (
+        "ps2xRuntime/src/main.cpp",
+        "int main(int argc, char *argv[])",
+        '#include "ps2x_boot.h" // PS2X-PORT include\n\n',
+        "PS2X-PORT include",
+    ),
+    (
+        "ps2xRuntime/CMakeLists.txt",
+        "    target_sources(ps2EntryRunner PRIVATE src/lib/ps2_android_runtime.cpp)",
+        "    target_include_directories(ps2EntryRunner PRIVATE ${ANDROID_NDK}/sources/android/native_app_glue) # PS2X-PORT glue\n"
+        "    target_link_libraries(ps2EntryRunner PRIVATE android)\n",
+        "PS2X-PORT glue",
+    ),
+    (
         "ps2xRuntime/src/lib/ps2_runtime.cpp",
         "bool PS2Runtime::loadELF(const std::string &elfPath)",
         "#if defined(__ANDROID__)\n"
@@ -53,6 +79,7 @@ EDITS = [
 
 COPIES = [
     ("runtime/ps2_android_runtime.cpp", "ps2xRuntime/src/lib/ps2_android_runtime.cpp"),
+    ("runtime/ps2x_boot.h", "ps2xRuntime/src/ps2x_boot.h"),
 ]
 
 
