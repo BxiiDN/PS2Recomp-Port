@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -172,10 +173,17 @@ namespace ps2x_boot
         std::_Exit(2);
     }
 
+    inline fs::path found(const fs::path &p, const char *how)
+    {
+        std::printf("ps2x_boot: %s -> %s\n", how, p.string().c_str());
+        std::fflush(stdout);
+        return p;
+    }
+
     inline fs::path resolve(int argc, char *argv[])
     {
         if (argc >= 2 && argv[1] && argv[1][0] != '\0')
-            return fs::path(argv[1]);
+            return found(fs::path(argv[1]), "command line");
 
         std::vector<fs::path> dirs;
         std::error_code ec;
@@ -187,7 +195,7 @@ namespace ps2x_boot
         {
             const fs::path configured(PS2X_DEFAULT_BOOT_ELF);
             if (fs::exists(configured, ec))
-                return configured;
+                return found(configured, "build-time path");
             dirs.push_back(configured.parent_path());
         }
 #endif
@@ -203,7 +211,7 @@ namespace ps2x_boot
         {
             const fs::path elf = fromSystemCnf(d);
             if (!elf.empty())
-                return elf;
+                return found(elf, "SYSTEM.CNF");
         }
 
         std::string msg = "PS2Recomp-Port: no game found.\n\n"
@@ -212,6 +220,8 @@ namespace ps2x_boot
         for (const fs::path &d : dirs)
             msg += "  " + d.string() + "\n";
         msg += "\nOn Windows you can also drag the ELF onto ps2EntryRunner.exe.";
+        std::printf("ps2x_boot: no game found\n%s\n", msg.c_str());
+        std::fflush(stdout);
         fatalScreen(msg);
     }
 }
