@@ -42,6 +42,23 @@ EDITS = [
         "PS2X-PORT overlay",
     ),
     (
+        "ps2xRuntime/src/lib/ps2_runtime.cpp",
+        "        SetConfigFlags(FLAG_WINDOW_RESIZABLE);",
+        "#if defined(__ANDROID__)\n"
+        "        // PS2X-PORT fullscreen: a logical 640x448 window is letterboxed by raylib on\n"
+        "        // Android and drew into the top part of the emulator display; use the real\n"
+        "        // display size and let run() fit the PS2 frame, as on desktop.\n"
+        "        InitWindow(0, 0, title);\n"
+        "#else\n",
+        "PS2X-PORT fullscreen",
+    ),
+    (
+        "ps2xRuntime/src/lib/ps2_runtime.cpp",
+        "        InitAudioDevice();",
+        "#endif // PS2X-PORT fullscreen-end\n",
+        "PS2X-PORT fullscreen-end",
+    ),
+    (
         "ps2xRuntime/src/main.cpp",
         "        std::filesystem::path pathObj = getExecutablePath(argc, argv);",
         "        std::filesystem::path pathObj = ps2x_boot::resolve(argc, argv); // PS2X-PORT boot\n"

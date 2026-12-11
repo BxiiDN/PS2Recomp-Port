@@ -43,17 +43,11 @@ def read_png(path):
     return w, h, bpp, rows
 
 
-# raylib keeps the window's logical size (640x448, the PS2 frame) and letterboxes
-# it into the display, so overlay fractions are relative to that centred area.
-LOGICAL = (640, 448)
-
-
+# The Android window uses the full display (PS2X-PORT fullscreen patch), so the
+# overlay's screen fractions map directly onto the screenshot.
 def lum(img, fx, fy):
     w, h, bpp, rows = img
-    cw = min(w, h * LOGICAL[0] / LOGICAL[1])
-    ch = min(h, w * LOGICAL[1] / LOGICAL[0])
-    x = int((w - cw) / 2 + fx * cw)
-    y = int((h - ch) / 2 + fy * ch)
+    x, y = int(fx * w), int(fy * h)
     r, g, b = rows[y][x * bpp:x * bpp + 3]
     return (r + g + b) / 3
 
